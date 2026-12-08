@@ -1,0 +1,127 @@
+# -*- coding: utf-8 -*-
+"""
+Streamlit 主交互界面
+- 调用两个独立功能模块：rf_prediction.py / trade_analysis.py
+- 侧边栏参数可调，支持修改后重算
+- 左下角显示版本号、日期、作者
+- 界面内标注官方数据来源与参考文献（见 sources.py）
+"""
+import streamlit as st
+import pandas as pd
+from rf_prediction import run_prediction
+from trade_analysis import run_analysis
+from trade_data import load_raw_data
+from panel_data import summarize as panel_summary
+from sources import DATA_SOURCES, REFERENCES
+
+# ---------- 页面配置 ----------
+st.set_page_config(
+    page_title="数字贸易机器学习演示",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+APP_VERSION = "v2.0"
+APP_DATE = "2026-12-08"
+APP_AUTHOR = "24001076黄飞澜"
+
+# ---------- 侧边栏：模块切换 ----------
+st.sidebar.title("功能导航")
+module = st.sidebar.radio("选择功能模块", ["随机森林多指标预测", "数字贸易数据统计分析"])
+
+
+def render_data_sources():
+    """在界面中展示官方数据来源、链接与口径说明。"""
+    st.subheader("数据来源与口径说明")
+    for src in DATA_SOURCES:
+        st.markdown(f"**{src['agency']}**：{src['title']}")
+        st.markdown(f"　- 链接：{src['url']}")
+        st.markdown(f"　- 口径：{src['note']}")
+
+
+# ================= 模块一：随机森林预测（跨国面板） =================
+if module == "随机森林多指标预测":
+    st.header("模块一：随机森林多指标预测")
+    st.caption("数据基础：世界银行 WDI 跨国面板；按国家分组划分训练集与测试集，避免信息泄露。")
+
+    info = panel_summary()
+    st.markdown(
+        f"样本规模：**{info['rows']} 条观测**，覆盖 **{info['countries']} 个国家**，年份 {info['years']}。"
+    )
+
+    n_estimators = st.sidebar.slider("决策树数量", 50, 400, 200, step=50)
+    test_size = st.sidebar.slider("测试集比例", 0.15, 0.4, 0.25, step=0.05)
+
+    if st.sidebar.button("重新运行预测"):
+        st.session_state["rf"] = run_prediction(n_estimators, test_size)
+
+    if "rf" not in st.session_state:
+        st.session_state["rf"] = run_prediction(n_estimators, test_size)
+
+    result, fig1, fig2 = st.session_state["rf"]
+
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("决定系数 R²", result["r2"])
+    col2.metric("中位相对误差", f"{result['mdape']}%")
+    col3.metric("训练 / 测试样本", f"{result['n_train']} / {result['n_test']}")
+    col4.metric("覆盖国家数", result["n_countries"])
+
+    st.subheader("预测值与真实值对比")
+    st.caption("横轴真实值、纵轴预测值，红色虚线为完全预测线；点越贴近虚线说明越准。")
+    st.pyplot(fig1, use_container_width=True)
+
+    st.subheader("特征重要性")
+    st.pyplot(fig2, use_container_width=True)
+
+    with st.expander("特征重要性明细"):
+        st.write(pd.Series(result["importance"]).rename("Importance"))
+
+    with st.expander("数据来源与说明"):
+        src = DATA_SOURCES[2]
+        st.markdown(f"**{src['agency']}**：{src['title']}")
+        st.markdown(f"　- 链接：{src['url']}")
+        st.markdown(f"　- 口径：{src['note']}")
+
+# ================= 模块二：数字贸易数据分析（中国官方数据） =================
+else:
+    st.header("模块二：数字贸易统计与相关性分析")
+    st.caption("数据基础：海关总署、商务部发布的官方年度统计序列。")
+
+    round_digits = st.sidebar.slider("小数位数", 1, 4, 2)
+
+    if st.sidebar.button("重新运行分析"):
+        st.session_state["ta"] = run_analysis(round_digits)
+
+    if "ta" not in st.session_state:
+        st.session_state["ta"] = run_analysis(round_digits)
+
+    summary, corr, fig1, fig2, fig3 = st.session_state["ta"]
+
+    st.subheader("官方原始数据")
+    st.dataframe(load_raw_data(), use_container_width=True)
+
+    render_data_sources()
+    st.info("说明：本模块为中国官方年度宏观序列，仅 6—7 个年度点，用于展示统计特征与趋势，不作为计量结论。")
+
+    st.subheader("描述性统计")
+    st.dataframe(summary, use_container_width=True)
+
+    st.subheader("相关性热力图")
+    st.pyplot(fig1, use_container_width=True)
+
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.subheader("年度规模对比")
+        st.pyplot(fig2, use_container_width=True)
+    with col_b:
+        st.subheader("历史趋势")
+        st.pyplot(fig3, use_container_width=True)
+
+# ---------- 参考文献（折叠面板） ----------
+with st.expander("参考文献（2022—2026，共 8 篇，外文 5 篇）"):
+    for ref in REFERENCES:
+        st.markdown(ref)
+
+# ---------- 左下角版本信息 ----------
+st.sidebar.divider()
+st.sidebar.caption(f"{APP_VERSION} | {APP_DATE} | 作者：{APP_AUTHOR}")
