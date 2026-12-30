@@ -10,6 +10,7 @@ import streamlit as st
 import pandas as pd
 from rf_prediction import run_prediction
 from trade_analysis import run_analysis
+from future_scenario import run_future_scenario, SCENARIO_PRESETS
 from trade_data import load_raw_data
 from panel_data import summarize as panel_summary
 from sources import DATA_SOURCES, REFERENCES
@@ -27,7 +28,10 @@ APP_AUTHOR = "24001076黄飞澜"
 
 # ---------- 侧边栏：模块切换 ----------
 st.sidebar.title("功能导航")
-module = st.sidebar.radio("选择功能模块", ["随机森林多指标预测", "数字贸易数据统计分析"])
+module = st.sidebar.radio(
+    "选择功能模块",
+    ["随机森林多指标预测", "未来情景预测", "数字贸易数据统计分析"],
+)
 
 
 def render_data_sources():
@@ -82,9 +86,113 @@ if module == "随机森林多指标预测":
         st.markdown(f"　- 链接：{src['url']}")
         st.markdown(f"　- 口径：{src['note']}")
 
-# ================= 模块二：数字贸易数据分析（中国官方数据） =================
+# ================= 模块二：未来情景预测 =================
+elif module == "未来情景预测":
+    st.header("模块二：2026—2030 年未来情景预测")
+    st.caption("基于历史跨国面板训练随机森林，并对全球汇总和中国分别进行情景外推。")
+
+    st.sidebar.markdown("### 情景参数")
+    scenario_name = st.sidebar.selectbox(
+        "快捷情景",
+        list(SCENARIO_PRESETS.keys()),
+        index=1,
+        help="选择后会自动填入下方参数，也可以继续手动拖动调整。",
+    )
+    preset = SCENARIO_PRESETS[scenario_name]
+
+    gdp_growth = st.sidebar.slider(
+        "GDP 年均增速（%）",
+        0.0,
+        8.0,
+        float(preset["gdp_growth"]),
+        step=0.1,
+    )
+    digital_growth = st.sidebar.slider(
+        "数字化指标年均增速（%）",
+        0.0,
+        6.0,
+        float(preset["digital_growth"]),
+        step=0.1,
+    )
+    population_growth = st.sidebar.slider(
+        "人口年均增速（%）",
+        -1.0,
+        1.0,
+        float(preset["population_growth"]),
+        step=0.1,
+    )
+    trade_openness_change = st.sidebar.slider(
+        "贸易开放度年均变化（百分点）",
+        -1.0,
+        1.0,
+        float(preset["trade_openness_change"]),
+        step=0.1,
+    )
+    future_trees = st.sidebar.slider("随机森林决策树数量", 100, 500, 300, step=50)
+
+    if st.sidebar.button("重新运行情景预测"):
+        st.session_state["future"] = run_future_scenario(
+            gdp_growth=gdp_growth,
+            digital_growth=digital_growth,
+            population_growth=population_growth,
+            trade_openness_change=trade_openness_change,
+            n_estimators=future_trees,
+        )
+
+    cache_key = (
+        gdp_growth,
+        digital_growth,
+        population_growth,
+        trade_openness_change,
+        future_trees,
+    )
+    if "future" not in st.session_state or st.session_state.get("future_key") != cache_key:
+        st.session_state["future"] = run_future_scenario(
+            gdp_growth=gdp_growth,
+            digital_growth=digital_growth,
+            population_growth=population_growth,
+            trade_openness_change=trade_openness_change,
+            n_estimators=future_trees,
+        )
+        st.session_state["future_key"] = cache_key
+
+    future_summary, global_fig, china_fig, future_meta = st.session_state["future"]
+
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("纳入国家", future_meta["n_countries"])
+    col2.metric("最新完整年份", future_meta["base_years"])
+    col3.metric("预测区间", future_meta["future_years"])
+    col4.metric("决策树数量", future_meta["model_trees"])
+
+    st.info(
+        "这是基于假设变量的情景测算，不是官方预测。未来 GDP、人口、数字化水平和贸易开放度均由页面参数设定；"
+        "预测区间来自随机森林各棵树的结果分布，不等同于严格的统计置信区间，也未完整纳入地缘冲突、政策突变等外部冲击。"
+    )
+
+    st.subheader("全球汇总：历史值与情景预测")
+    st.pyplot(global_fig, use_container_width=True)
+
+    st.subheader("中国：历史值与情景预测")
+    st.pyplot(china_fig, use_container_width=True)
+
+    st.subheader("预测数据表")
+    display_cols = [
+        "范围",
+        "指标",
+        "年份",
+        "类型",
+        "预测值（十亿美元）",
+        "下限（十亿美元）",
+        "上限（十亿美元）",
+    ]
+    st.dataframe(future_summary[display_cols], use_container_width=True, hide_index=True)
+
+    with st.expander("当前情景参数"):
+        st.json(future_meta["params"])
+
+# ================= 模块三：数字贸易数据分析（中国官方数据） =================
 else:
-    st.header("模块二：数字贸易统计与相关性分析")
+    st.header("模块三：数字贸易统计与相关性分析")
     st.caption("数据基础：海关总署、商务部发布的官方年度统计序列。")
 
     round_digits = st.sidebar.slider("小数位数", 1, 4, 2)
@@ -125,3 +233,4 @@ with st.expander("参考文献（2022—2026，共 8 篇，外文 5 篇）"):
 # ---------- 左下角版本信息 ----------
 st.sidebar.divider()
 st.sidebar.caption(f"{APP_VERSION} | {APP_DATE} | 作者：{APP_AUTHOR}")
+#（注：内容由AI生成）
